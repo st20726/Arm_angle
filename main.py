@@ -35,13 +35,12 @@ def load_data():
 
     df = pd.read_csv(DATA_URL)
 
-    # 필요한 열이 존재하는지 확인
     if df.shape[1] <= 10:
         raise ValueError(
             f"데이터 열이 부족합니다. 현재 {df.shape[1]}개 열입니다."
         )
 
-    # 열의 위치로 데이터 가져오기
+    # 열 위치로 데이터 가져오기
     result = pd.DataFrame({
         "선수명": df.iloc[:, 1],
         "팔각도": df.iloc[:, 6],
@@ -52,14 +51,14 @@ def load_data():
     # 숫자형 변환
     for col in ["팔각도", "부상횟수", "부상일수"]:
         result[col] = pd.to_numeric(
-            result[col], errors="coerce"
+            result[col],
+            errors="coerce"
         )
 
     # 선수 이름 정리
     result["선수명"] = result["선수명"].astype(str).str.strip()
 
     result = result[
-        result["선수명"].notna() &
         (result["선수명"] != "") &
         (result["선수명"] != "nan")
     ].copy()
@@ -108,7 +107,10 @@ st.subheader("📋 데이터 요약")
 
 col1, col2, col3 = st.columns(3)
 
-col1.metric("분석 선수 수", f"{len(df):,}명")
+col1.metric(
+    "분석 선수 수",
+    f"{len(df):,}명"
+)
 
 col2.metric(
     "평균 팔 각도",
@@ -126,117 +128,47 @@ st.divider()
 # ==========================================
 # 5. 첫 번째 그래프
 # 팔 각도와 부상 횟수
-# 지터 적용
+# 2차원 지터 적용
 # ==========================================
 
 st.subheader("📊 팔 각도와 부상 횟수의 관계")
 
 st.caption(
     "각 점은 선수 한 명입니다. "
-    "점의 겹침을 줄이기 위해 세로 방향 지터를 적용했습니다."
+    "점들이 겹치는 현상을 줄이기 위해 "
+    "가로와 세로 방향으로 조금씩 분산했습니다."
 )
 
+# 원본 데이터
 x = count_df["팔각도"].to_numpy()
 y = count_df["부상횟수"].to_numpy()
 
-rng = np.random.default_rng(42)
+# 2차원 지터
+rng1 = np.random.default_rng(42)
 
-jitter = rng.uniform(
-    -0.10, 0.10, len(count_df)
+x_jitter = rng1.uniform(
+    -0.7, 0.7, len(count_df)
 )
 
-y_jitter = y + jitter
+y_jitter = rng1.uniform(
+    -0.15, 0.15, len(count_df)
+)
+
+x_plot = x + x_jitter
+y_plot = y + y_jitter
 
 fig1 = go.Figure()
 
+# 산점도
 fig1.add_trace(go.Scatter(
-    x=x,
-    y=y_jitter,
+    x=x_plot,
+    y=y_plot,
     mode="markers",
     name="선수",
     text=count_df["선수명"],
-    customdata=count_df[["부상횟수"]].to_numpy(),
-    marker=dict(
-        size=8,
-        color="#2583D8",
-        opacity=0.55
-    ),
-    hovertemplate=
-        "<b>%{text}</b><br>" +
-        "팔 각도: %{x:.1f}°<br>" +
-        "실제 부상 횟수: %{customdata[0]:.0f}회" +
-        "<extra></extra>"
-))
-
-# 추세선
-if len(count_df) >= 2 and count_df["팔각도"].nunique() >= 2:
-
-    coefficients = np.polyfit(x, y, 1)
-
-    line_x = np.linspace(x.min(), x.max(), 100)
-    line_y = np.polyval(coefficients, line_x)
-
-    fig1.add_trace(go.Scatter(
-        x=line_x,
-        y=line_y,
-        mode="lines",
-        name="선형 추세선",
-        line=dict(color="red", width=2),
-        hoverinfo="skip"
-    ))
-
-max_count = int(count_df["부상횟수"].max())
-
-fig1.update_layout(
-    xaxis_title="팔 각도(도)",
-    yaxis_title="부상 횟수(회)",
-    yaxis=dict(
-        tickmode="linear",
-        tick0=0,
-        dtick=1,
-        range=[-0.3, max_count + 0.4]
-    ),
-    template="plotly_white",
-    height=550,
-    hovermode="closest",
-    legend=dict(orientation="h", y=1.12)
-)
-
-st.plotly_chart(fig1, use_container_width=True)
-
-
-# ==========================================
-# 6. 두 번째 그래프
-# 팔 각도와 부상 일수
-# 로그 변환 적용
-# ==========================================
-
-st.divider()
-
-st.subheader("📊 팔 각도와 부상 일수의 관계")
-
-st.caption(
-    "부상 일수에 log1p 로그 변환을 적용했습니다. "
-    "큰 값의 영향을 줄여 전체적인 분포를 확인하기 쉽게 만들었습니다."
-)
-
-x2 = days_df["팔각도"].to_numpy()
-original_days = days_df["부상일수"].to_numpy()
-
-# 로그 변환
-log_days = np.log1p(original_days)
-
-fig2 = go.Figure()
-
-fig2.add_trace(go.Scatter(
-    x=x2,
-    y=log_days,
-    mode="markers",
-    name="선수",
-    text=days_df["선수명"],
     customdata=np.column_stack([
-        original_days,
-        log_days
+        x,
+        y
     ]),
     marker=dict(
         size=8,
@@ -245,43 +177,203 @@ fig2.add_trace(go.Scatter(
     ),
     hovertemplate=
         "<b>%{text}</b><br>" +
-        "팔 각도: %{x:.1f}°<br>" +
-        "실제 부상 일수: %{customdata[0]:.0f}일<br>" +
-        "로그 변환값: %{customdata[1]:.3f}" +
+        "실제 팔 각도: %{customdata[0]:.1f}°<br>" +
+        "실제 부상 횟수: %{customdata[1]:.0f}회" +
         "<extra></extra>"
 ))
 
-# 로그 변환 데이터 기준 추세선
+# 원본 데이터 기준 추세선
+if len(count_df) >= 2 and count_df["팔각도"].nunique() >= 2:
+
+    coefficients = np.polyfit(x, y, 1)
+
+    line_x = np.linspace(
+        x.min(), x.max(), 100
+    )
+
+    line_y = np.polyval(
+        coefficients, line_x
+    )
+
+    fig1.add_trace(go.Scatter(
+        x=line_x,
+        y=line_y,
+        mode="lines",
+        name="선형 추세선",
+        line=dict(
+            color="red",
+            width=2
+        ),
+        hoverinfo="skip"
+    ))
+
+max_count = int(count_df["부상횟수"].max())
+
+fig1.update_layout(
+    xaxis_title="팔 각도(도)",
+    yaxis_title="부상 횟수(회)",
+
+    xaxis=dict(
+        range=[
+            min(-180, x.min() - 2),
+            max(180, x.max() + 2)
+        ]
+    ),
+
+    yaxis=dict(
+        tickmode="linear",
+        tick0=0,
+        dtick=1,
+        range=[
+            -0.3,
+            max_count + 0.4
+        ]
+    ),
+
+    template="plotly_white",
+    height=550,
+    hovermode="closest",
+
+    legend=dict(
+        orientation="h",
+        y=1.12
+    )
+)
+
+st.plotly_chart(
+    fig1,
+    use_container_width=True
+)
+
+
+# ==========================================
+# 6. 두 번째 그래프
+# 팔 각도와 부상 일수
+# 로그 변환 + 2차원 지터
+# ==========================================
+
+st.divider()
+
+st.subheader("📊 팔 각도와 부상 일수의 관계")
+
+st.caption(
+    "부상 일수에 로그 변환을 적용하고 "
+    "가로와 세로 방향으로 점을 분산했습니다."
+)
+
+# 원본 데이터
+x2 = days_df["팔각도"].to_numpy()
+
+original_days = days_df[
+    "부상일수"
+].to_numpy()
+
+# 로그 변환
+log_days = np.log1p(original_days)
+
+# 2차원 지터
+rng2 = np.random.default_rng(42)
+
+x2_jitter = rng2.uniform(
+    -0.7, 0.7, len(days_df)
+)
+
+y2_jitter = rng2.uniform(
+    -0.04, 0.04, len(days_df)
+)
+
+x2_plot = x2 + x2_jitter
+y2_plot = log_days + y2_jitter
+
+fig2 = go.Figure()
+
+# 산점도
+fig2.add_trace(go.Scatter(
+    x=x2_plot,
+    y=y2_plot,
+    mode="markers",
+    name="선수",
+    text=days_df["선수명"],
+
+    customdata=np.column_stack([
+        x2,
+        original_days,
+        log_days
+    ]),
+
+    marker=dict(
+        size=8,
+        color="#2583D8",
+        opacity=0.55
+    ),
+
+    hovertemplate=
+        "<b>%{text}</b><br>" +
+        "실제 팔 각도: %{customdata[0]:.1f}°<br>" +
+        "실제 부상 일수: %{customdata[1]:.0f}일<br>" +
+        "로그 변환값: %{customdata[2]:.3f}" +
+        "<extra></extra>"
+))
+
+# 원본 팔 각도와 로그 변환 데이터 기준 추세선
 if len(days_df) >= 2 and days_df["팔각도"].nunique() >= 2:
 
-    coefficients2 = np.polyfit(x2, log_days, 1)
+    coefficients2 = np.polyfit(
+        x2,
+        log_days,
+        1
+    )
 
-    line_x2 = np.linspace(x2.min(), x2.max(), 100)
-    line_y2 = np.polyval(coefficients2, line_x2)
+    line_x2 = np.linspace(
+        x2.min(), x2.max(), 100
+    )
+
+    line_y2 = np.polyval(
+        coefficients2,
+        line_x2
+    )
 
     fig2.add_trace(go.Scatter(
         x=line_x2,
         y=line_y2,
         mode="lines",
         name="선형 추세선",
-        line=dict(color="red", width=2),
+        line=dict(
+            color="red",
+            width=2
+        ),
         hoverinfo="skip"
     ))
 
 fig2.update_layout(
     xaxis_title="팔 각도(도)",
     yaxis_title="로그 변환된 부상 일수 (ln(1+일수))",
+
+    xaxis=dict(
+        range=[
+            min(-180, x2.min() - 2),
+            max(180, x2.max() + 2)
+        ]
+    ),
+
     template="plotly_white",
     height=550,
     hovermode="closest",
-    legend=dict(orientation="h", y=1.12)
+
+    legend=dict(
+        orientation="h",
+        y=1.12
+    )
 )
 
-st.plotly_chart(fig2, use_container_width=True)
+st.plotly_chart(
+    fig2,
+    use_container_width=True
+)
 
 
 # ==========================================
-# 7. 정규화 설명
+# 7. 데이터 변환 설명
 # ==========================================
 
 st.divider()
@@ -289,17 +381,22 @@ st.divider()
 st.subheader("📖 데이터 변환 방법")
 
 st.markdown("""
-### 첫 번째 그래프: 지터(Jitter)
+### 첫 번째 그래프: 2차원 지터(Jitter)
 
-- 실제 부상 횟수는 변경하지 않습니다.
-- 점이 겹치지 않도록 세로 위치를 조금씩 분산합니다.
-- 마우스를 올리면 실제 부상 횟수를 확인할 수 있습니다.
+- 실제 팔 각도와 부상 횟수는 변경하지 않습니다.
+- 가로 방향으로 ±0.7도 분산합니다.
+- 세로 방향으로 ±0.15 분산합니다.
+- 마우스를 올리면 원래 데이터가 표시됩니다.
 
 ### 두 번째 그래프: 로그 변환(Log Transformation)
 
 - 변환 공식: `log1p(부상 일수)`
 - 0일인 선수도 그대로 표시됩니다.
-- 큰 부상 일수의 차이를 압축합니다.
-- 마우스를 올리면 변환 전 실제 부상 일수가 표시됩니다.
+- 큰 부상 일수의 영향을 줄여줍니다.
+- 추가로 가로 ±0.7, 세로 ±0.04 지터를 적용합니다.
+- 마우스를 올리면 실제 부상 일수가 표시됩니다.
+
+※ 점의 위치는 시각화를 위한 것이며,
+실제 선수의 측정값이나 부상 기록을 변경하지 않습니다.
 """)
 
