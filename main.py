@@ -71,21 +71,25 @@ except Exception as e:
 
 
 # --------------------------------------------------
-# 음수 팔 각도 결측 처리 및 분석 대상 정리
+# 데이터 정리
 # --------------------------------------------------
 df = original_df.copy()
 
-# 음수 팔 각도는 결측치로 처리
-df.loc[df["팔 각도"] < 0, "팔 각도"] = np.nan
-
-# 팔 각도가 결측치인 선수 제외
+# 팔 각도가 결측치인 선수만 제외
+# 음수 팔 각도도 분석에 포함
 df = df.dropna(subset=["팔 각도"]).copy()
 
-# 정상 범위 밖의 값도 제외
+# 팔 각도 범위: -180° ~ 180°
 df = df[
-    (df["팔 각도"] >= 0) &
+    (df["팔 각도"] >= -180) &
     (df["팔 각도"] <= 180)
 ].copy()
+
+
+if df.empty:
+    st.warning("분석할 수 있는 데이터가 없습니다.")
+    st.stop()
+
 
 # --------------------------------------------------
 # 데이터 요약
@@ -94,7 +98,10 @@ st.subheader("📊 분석 데이터")
 
 col1, col2, col3 = st.columns(3)
 
-col1.metric("분석 대상 선수 수", f"{len(df):,}명")
+col1.metric(
+    "분석 대상 선수 수",
+    f"{len(df):,}명"
+)
 
 col2.metric(
     "부상 경험이 있는 선수",
@@ -103,17 +110,12 @@ col2.metric(
 
 col3.metric(
     "평균 팔 각도",
-    f"{df['팔 각도'].mean():.1f}°" if len(df) else "-"
+    f"{df['팔 각도'].mean():.1f}°"
 )
 
 st.caption(
-    "팔 각도가 음수인 선수는 표본 수가 부족하다는 조건에 따라 "
-    "결측치로 처리하고 분석에서 제외했습니다."
+    "음수 팔 각도를 가진 언더핸드·사이드암 선수도 분석에 포함했습니다."
 )
-
-if df.empty:
-    st.warning("분석할 수 있는 데이터가 없습니다.")
-    st.stop()
 
 
 # --------------------------------------------------
@@ -127,6 +129,7 @@ count_df = df.dropna(
 ).copy()
 
 if not count_df.empty:
+
     fig1 = px.scatter(
         count_df,
         x="팔 각도",
@@ -153,7 +156,8 @@ if not count_df.empty:
     fig1.update_layout(
         xaxis=dict(
             title="팔 각도 (°)",
-            range=[0, 180]
+            range=[-180, 180],
+            zeroline=True
         ),
         yaxis=dict(
             title="부상 횟수 (회)",
@@ -162,12 +166,16 @@ if not count_df.empty:
         hovermode="closest"
     )
 
-    st.plotly_chart(fig1, use_container_width=True)
+    st.plotly_chart(
+        fig1,
+        use_container_width=True
+    )
 
     st.caption(
         "점 하나는 선수 한 명을 의미합니다. "
         "같은 팔 각도와 부상 횟수를 가진 선수는 한 위치에 겹쳐 보일 수 있습니다."
     )
+
 else:
     st.info("부상 횟수 데이터가 없습니다.")
 
@@ -182,10 +190,17 @@ days_df = df.dropna(
     subset=["팔 각도", "부상 일수"]
 ).copy()
 
+# 부상 일수가 음수인 경우는 분석에서 제외
+days_df = days_df[
+    days_df["부상 일수"] >= 0
+].copy()
+
 if not days_df.empty:
-    # 0을 포함할 수 있도록 log(1 + 부상 일수) 사용
+
+    # 로그 변환
+    # 0일도 표시할 수 있도록 log(1 + 일수) 사용
     days_df["로그 부상 일수"] = np.log1p(
-        days_df["부상 일수"].clip(lower=0)
+        days_df["부상 일수"]
     )
 
     fig2 = go.Figure()
@@ -213,15 +228,12 @@ if not days_df.empty:
         )
     )
 
-    # 실제 부상 일수에 해당하는 눈금
     tick_days = [
-        0, 1, 3, 7, 14, 30, 60, 100, 200, 300, 500, 1000
+        0, 1, 3, 7, 14, 30, 60,
+        100, 200, 300, 500, 1000
     ]
 
-    max_days = max(
-        0,
-        float(days_df["부상 일수"].max())
-    )
+    max_days = float(days_df["부상 일수"].max())
 
     tick_days = [
         value for value in tick_days
@@ -232,7 +244,8 @@ if not days_df.empty:
         title="팔 각도에 따른 선수별 부상 일수",
         xaxis=dict(
             title="팔 각도 (°)",
-            range=[0, 180]
+            range=[-180, 180],
+            zeroline=True
         ),
         yaxis=dict(
             title="부상 일수 (일, 로그 눈금)",
@@ -243,12 +256,16 @@ if not days_df.empty:
         hovermode="closest"
     )
 
-    st.plotly_chart(fig2, use_container_width=True)
+    st.plotly_chart(
+        fig2,
+        use_container_width=True
+    )
 
     st.caption(
         "부상 일수의 차이가 큰 데이터를 한 그래프에서 보기 위해 "
         "로그 눈금을 사용했습니다. 눈금과 마우스 오버에는 실제 일수가 표시됩니다."
     )
+
 else:
     st.info("부상 일수 데이터가 없습니다.")
 
@@ -264,13 +281,14 @@ rate_df = df.dropna(
 ).copy()
 
 if not rate_df.empty:
+
     # 팔 각도를 10도 간격으로 구분
-    bins = list(range(0, 181, 10))
+    bins = list(range(-180, 181, 10))
     bins[-1] = 180.000001
 
     labels = [
         f"{start}°~{start + 10}°"
-        for start in range(0, 180, 10)
+        for start in range(-180, 180, 10)
     ]
 
     rate_df["팔 각도 구간"] = pd.cut(
@@ -297,11 +315,12 @@ if not rate_df.empty:
         .reset_index()
     )
 
-    # 표본이 없는 구간은 부상률 계산에서 제외
+    # 표본이 없는 구간은 제외
     rate_result = rate_result[
         rate_result["표본수"] > 0
     ].copy()
 
+    # 부상률 계산
     rate_result["부상률"] = (
         rate_result["부상선수수"] /
         rate_result["표본수"] * 100
@@ -341,18 +360,26 @@ if not rate_df.empty:
                 0,
                 min(
                     110,
-                    max(10, rate_result["부상률"].max() * 1.2)
+                    max(
+                        10,
+                        rate_result["부상률"].max() * 1.2
+                    )
                 )
             ]
         ),
         showlegend=False
     )
 
-    st.plotly_chart(fig3, use_container_width=True)
+    st.plotly_chart(
+        fig3,
+        use_container_width=True
+    )
 
+    # 구간별 표본 수와 부상률 표
     st.markdown("**팔 각도 구간별 표본 및 부상률**")
 
     display_result = rate_result.copy()
+
     display_result["부상률"] = (
         display_result["부상률"].map(
             lambda x: f"{x:.1f}%"
@@ -361,7 +388,6 @@ if not rate_df.empty:
 
     display_result = display_result.rename(
         columns={
-            "팔 각도 구간": "팔 각도 구간",
             "표본수": "전체 선수 수",
             "부상선수수": "부상 경험 선수 수"
         }
@@ -394,6 +420,7 @@ else:
 # 데이터 처리 안내
 # --------------------------------------------------
 st.divider()
+
 st.caption(
     "이 분석은 선수별 팔 각도와 부상 기록의 관계를 살펴보는 자료이며, "
     "팔 각도가 부상의 원인이라는 것을 증명하지는 않습니다."
