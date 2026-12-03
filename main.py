@@ -16,83 +16,53 @@ st.set_page_config(
 
 st.title("⚾ 야구 선수 팔 각도와 부상 분석")
 st.write(
-    "선수들의 팔 각도와 부상 횟수 및 부상 일수의 관계를 산점도로 살펴봅니다."
+    "선수별 팔 각도와 부상 횟수 및 부상 일수의 관계를 살펴봅니다."
 )
 
 # --------------------------------------------------
-# 데이터 주소
+# 데이터 불러오기
 # --------------------------------------------------
 SHEET_ID = "1I0jc_dkPFAqInxhxaKKccfLjQ8na9TKx"
 GID = "1503298569"
 
 DATA_URL = (
-    f"https://docs.google.com/spreadsheets/d/"
-    f"{SHEET_ID}/export?format=csv&gid={GID}"
+    f"https://docs.google.com/spreadsheets/d/{SHEET_ID}"
+    f"/export?format=csv&gid={GID}"
 )
 
 
-# --------------------------------------------------
-# 데이터 불러오기
-# --------------------------------------------------
 @st.cache_data(ttl=3600)
 def load_data():
     df = pd.read_csv(DATA_URL)
 
-    # 열 위치로 데이터 선택
-    # 1열: 선수 이름
-    # 6열: 팔 각도
-    # 9열: 부상 횟수
-    # 10열: 부상 일수
-    if df.shape[1] <= 10:
-        raise ValueError(
-            "데이터에 필요한 열이 부족합니다. "
-            "선수 이름, 팔 각도, 부상 횟수, 부상 일수 열을 확인해 주세요."
-        )
-
+    # 열 위치로 데이터 가져오기
+    # 1번째 열: 선수 이름
+    # 6번째 열: 팔 각도
+    # 9번째 열: 부상 횟수
+    # 10번째 열: 부상 일수
     result = pd.DataFrame({
-        "선수 이름": df.iloc[:, 1],
+        "선수명": df.iloc[:, 1],
         "팔 각도": df.iloc[:, 6],
         "부상 횟수": df.iloc[:, 9],
         "부상 일수": df.iloc[:, 10]
     })
 
-    # 숫자 데이터 변환
     for col in ["팔 각도", "부상 횟수", "부상 일수"]:
         result[col] = pd.to_numeric(
-            result[col],
-            errors="coerce"
+            result[col], errors="coerce"
         )
 
-    # 이름이 비어 있는 경우 처리
-    result["선수 이름"] = (
-        result["선수 이름"]
+    result["선수명"] = (
+        result["선수명"]
         .fillna("이름 없음")
         .astype(str)
-        .str.strip()
     )
 
-    # 팔 각도가 -180~180도인 데이터만 사용
-    # 음수 각도도 그대로 유지
-    result = result[
-        result["팔 각도"].between(-180, 180)
-    ]
-
-    # 부상 횟수와 부상 일수가 유효한 데이터만 사용
-    result = result[
-        result["부상 횟수"].notna()
-        & result["부상 일수"].notna()
-        & (result["부상 횟수"] >= 0)
-        & (result["부상 일수"] >= 0)
-    ]
-
-    return result.reset_index(drop=True)
+    return result
 
 
-# --------------------------------------------------
-# 데이터 불러오기 및 오류 처리
-# --------------------------------------------------
 try:
-    data = load_data()
+    original_df = load_data()
 
 except Exception as e:
     st.error("데이터를 불러오는 중 오류가 발생했습니다.")
@@ -100,10 +70,22 @@ except Exception as e:
     st.stop()
 
 
-if data.empty:
-    st.warning("분석할 데이터가 없습니다.")
-    st.stop()
+# --------------------------------------------------
+# 음수 팔 각도 결측 처리 및 분석 대상 정리
+# --------------------------------------------------
+df = original_df.copy()
 
+# 음수 팔 각도는 결측치로 처리
+df.loc[df["팔 각도"] < 0, "팔 각도"] = np.nan
+
+# 팔 각도가 결측치인 선수 제외
+df = df.dropna(subset=["팔 각도"]).copy()
+
+# 정상 범위 밖의 값도 제외
+df = df[
+    (df["팔 각도"] >= 0) &
+    (df["팔 각도"] <= 180)
+].copy()
 
 # --------------------------------------------------
 # 데이터 요약
@@ -112,187 +94,308 @@ st.subheader("📊 분석 데이터")
 
 col1, col2, col3 = st.columns(3)
 
-with col1:
-    st.metric("분석 선수 수", f"{len(data):,}명")
+col1.metric("분석 대상 선수 수", f"{len(df):,}명")
 
-with col2:
-    st.metric(
-        "팔 각도 범위",
-        f"{data['팔 각도'].min():.1f}° ~ {data['팔 각도'].max():.1f}°"
+col2.metric(
+    "부상 경험이 있는 선수",
+    f"{int((df['부상 횟수'] > 0).sum()):,}명"
+)
+
+col3.metric(
+    "평균 팔 각도",
+    f"{df['팔 각도'].mean():.1f}°" if len(df) else "-"
+)
+
+st.caption(
+    "팔 각도가 음수인 선수는 표본 수가 부족하다는 조건에 따라 "
+    "결측치로 처리하고 분석에서 제외했습니다."
+)
+
+if df.empty:
+    st.warning("분석할 수 있는 데이터가 없습니다.")
+    st.stop()
+
+
+# --------------------------------------------------
+# 그래프 1. 팔 각도 - 부상 횟수
+# --------------------------------------------------
+st.divider()
+st.subheader("1. 팔 각도와 부상 횟수")
+
+count_df = df.dropna(
+    subset=["팔 각도", "부상 횟수"]
+).copy()
+
+if not count_df.empty:
+    fig1 = px.scatter(
+        count_df,
+        x="팔 각도",
+        y="부상 횟수",
+        hover_name="선수명",
+        hover_data={
+            "팔 각도": ":.1f",
+            "부상 횟수": True
+        },
+        labels={
+            "팔 각도": "팔 각도 (°)",
+            "부상 횟수": "부상 횟수 (회)"
+        },
+        title="팔 각도에 따른 선수별 부상 횟수"
     )
 
-with col3:
-    st.metric(
-        "최대 부상 일수",
-        f"{data['부상 일수'].max():,.0f}일"
+    fig1.update_traces(
+        marker=dict(
+            size=9,
+            opacity=0.65
+        )
     )
 
+    fig1.update_layout(
+        xaxis=dict(
+            title="팔 각도 (°)",
+            range=[0, 180]
+        ),
+        yaxis=dict(
+            title="부상 횟수 (회)",
+            rangemode="tozero"
+        ),
+        hovermode="closest"
+    )
 
-with st.expander("원본 분석 데이터 확인하기"):
+    st.plotly_chart(fig1, use_container_width=True)
+
+    st.caption(
+        "점 하나는 선수 한 명을 의미합니다. "
+        "같은 팔 각도와 부상 횟수를 가진 선수는 한 위치에 겹쳐 보일 수 있습니다."
+    )
+else:
+    st.info("부상 횟수 데이터가 없습니다.")
+
+
+# --------------------------------------------------
+# 그래프 2. 팔 각도 - 부상 일수
+# --------------------------------------------------
+st.divider()
+st.subheader("2. 팔 각도와 부상 일수")
+
+days_df = df.dropna(
+    subset=["팔 각도", "부상 일수"]
+).copy()
+
+if not days_df.empty:
+    # 0을 포함할 수 있도록 log(1 + 부상 일수) 사용
+    days_df["로그 부상 일수"] = np.log1p(
+        days_df["부상 일수"].clip(lower=0)
+    )
+
+    fig2 = go.Figure()
+
+    fig2.add_trace(
+        go.Scatter(
+            x=days_df["팔 각도"],
+            y=days_df["로그 부상 일수"],
+            mode="markers",
+            name="선수",
+            text=days_df["선수명"],
+            customdata=np.column_stack([
+                days_df["부상 일수"]
+            ]),
+            marker=dict(
+                size=9,
+                opacity=0.65
+            ),
+            hovertemplate=(
+                "선수: %{text}<br>"
+                "팔 각도: %{x:.1f}°<br>"
+                "부상 일수: %{customdata[0]:.0f}일"
+                "<extra></extra>"
+            )
+        )
+    )
+
+    # 실제 부상 일수에 해당하는 눈금
+    tick_days = [
+        0, 1, 3, 7, 14, 30, 60, 100, 200, 300, 500, 1000
+    ]
+
+    max_days = max(
+        0,
+        float(days_df["부상 일수"].max())
+    )
+
+    tick_days = [
+        value for value in tick_days
+        if value <= max_days or value == 0
+    ]
+
+    fig2.update_layout(
+        title="팔 각도에 따른 선수별 부상 일수",
+        xaxis=dict(
+            title="팔 각도 (°)",
+            range=[0, 180]
+        ),
+        yaxis=dict(
+            title="부상 일수 (일, 로그 눈금)",
+            tickmode="array",
+            tickvals=np.log1p(tick_days),
+            ticktext=[str(value) for value in tick_days]
+        ),
+        hovermode="closest"
+    )
+
+    st.plotly_chart(fig2, use_container_width=True)
+
+    st.caption(
+        "부상 일수의 차이가 큰 데이터를 한 그래프에서 보기 위해 "
+        "로그 눈금을 사용했습니다. 눈금과 마우스 오버에는 실제 일수가 표시됩니다."
+    )
+else:
+    st.info("부상 일수 데이터가 없습니다.")
+
+
+# --------------------------------------------------
+# 그래프 3. 팔 각도 - 부상률
+# --------------------------------------------------
+st.divider()
+st.subheader("3. 팔 각도와 부상률")
+
+rate_df = df.dropna(
+    subset=["팔 각도", "부상 횟수"]
+).copy()
+
+if not rate_df.empty:
+    # 팔 각도를 10도 간격으로 구분
+    bins = list(range(0, 181, 10))
+    bins[-1] = 180.000001
+
+    labels = [
+        f"{start}°~{start + 10}°"
+        for start in range(0, 180, 10)
+    ]
+
+    rate_df["팔 각도 구간"] = pd.cut(
+        rate_df["팔 각도"],
+        bins=bins,
+        labels=labels,
+        right=False,
+        include_lowest=True
+    )
+
+    # 각 구간별 선수 수와 부상 경험 선수 수 계산
+    rate_result = (
+        rate_df.groupby(
+            "팔 각도 구간",
+            observed=False
+        )
+        .agg(
+            표본수=("선수명", "count"),
+            부상선수수=(
+                "부상 횟수",
+                lambda x: (x > 0).sum()
+            )
+        )
+        .reset_index()
+    )
+
+    # 표본이 없는 구간은 부상률 계산에서 제외
+    rate_result = rate_result[
+        rate_result["표본수"] > 0
+    ].copy()
+
+    rate_result["부상률"] = (
+        rate_result["부상선수수"] /
+        rate_result["표본수"] * 100
+    )
+
+    fig3 = go.Figure()
+
+    fig3.add_trace(
+        go.Bar(
+            x=rate_result["팔 각도 구간"].astype(str),
+            y=rate_result["부상률"],
+            text=[
+                f"{value:.1f}%"
+                for value in rate_result["부상률"]
+            ],
+            textposition="outside",
+            customdata=np.column_stack([
+                rate_result["표본수"],
+                rate_result["부상선수수"]
+            ]),
+            hovertemplate=(
+                "팔 각도 구간: %{x}<br>"
+                "부상률: %{y:.1f}%<br>"
+                "전체 선수 수: %{customdata[0]}명<br>"
+                "부상 경험 선수 수: %{customdata[1]}명"
+                "<extra></extra>"
+            )
+        )
+    )
+
+    fig3.update_layout(
+        title="팔 각도 구간별 부상 경험 선수 비율",
+        xaxis_title="팔 각도 구간",
+        yaxis_title="부상률 (%)",
+        yaxis=dict(
+            range=[
+                0,
+                min(
+                    110,
+                    max(10, rate_result["부상률"].max() * 1.2)
+                )
+            ]
+        ),
+        showlegend=False
+    )
+
+    st.plotly_chart(fig3, use_container_width=True)
+
+    st.markdown("**팔 각도 구간별 표본 및 부상률**")
+
+    display_result = rate_result.copy()
+    display_result["부상률"] = (
+        display_result["부상률"].map(
+            lambda x: f"{x:.1f}%"
+        )
+    )
+
+    display_result = display_result.rename(
+        columns={
+            "팔 각도 구간": "팔 각도 구간",
+            "표본수": "전체 선수 수",
+            "부상선수수": "부상 경험 선수 수"
+        }
+    )
+
     st.dataframe(
-        data,
+        display_result[
+            [
+                "팔 각도 구간",
+                "전체 선수 수",
+                "부상 경험 선수 수",
+                "부상률"
+            ]
+        ],
         use_container_width=True,
         hide_index=True
     )
 
-
-st.divider()
-
-
-# --------------------------------------------------
-# 그래프 1. 팔 각도와 부상 횟수
-# --------------------------------------------------
-st.subheader("1. 팔 각도와 부상 횟수의 관계")
-
-st.write(
-    "X축은 팔 각도(도), Y축은 부상 횟수(회)입니다. "
-    "두 축 모두 실제 데이터 값을 사용합니다."
-)
-
-fig1 = px.scatter(
-    data,
-    x="팔 각도",
-    y="부상 횟수",
-    hover_name="선수 이름",
-    hover_data={
-        "팔 각도": ":.1f",
-        "부상 횟수": ":.0f"
-    },
-    labels={
-        "팔 각도": "팔 각도 (°)",
-        "부상 횟수": "부상 횟수 (회)"
-    }
-)
-
-fig1.update_traces(
-    marker=dict(
-        size=9,
-        opacity=0.55
+    st.caption(
+        "부상률은 각 팔 각도 구간에서 부상 횟수가 1회 이상인 선수의 비율입니다. "
+        "표본 수가 적은 구간의 부상률은 크게 달라질 수 있으므로 "
+        "전체 선수 수를 함께 확인해야 합니다."
     )
-)
 
-fig1.update_layout(
-    height=550,
-    xaxis=dict(
-        title="팔 각도 (°)",
-        range=[-180, 180],
-        zeroline=True,
-        zerolinewidth=1
-    ),
-    yaxis=dict(
-        title="부상 횟수 (회)",
-        rangemode="tozero",
-        dtick=1
-    ),
-    hovermode="closest"
-)
-
-st.plotly_chart(
-    fig1,
-    use_container_width=True
-)
-
-
-st.divider()
+else:
+    st.info("부상률을 계산할 수 있는 데이터가 없습니다.")
 
 
 # --------------------------------------------------
-# 그래프 2. 팔 각도와 부상 일수
-# --------------------------------------------------
-st.subheader("2. 팔 각도와 부상 일수의 관계")
-
-st.write(
-    "부상 일수는 0일인 선수부터 수백 일인 선수까지 차이가 큽니다. "
-    "따라서 Y축에 로그 눈금을 적용했습니다. "
-    "축 눈금과 마우스 오버에는 실제 부상 일수가 표시됩니다."
-)
-
-# log1p 변환
-# 0일도 로그 변환이 가능하도록 log(1 + 일수) 사용
-data["부상 일수 로그"] = np.log1p(data["부상 일수"])
-
-fig2 = go.Figure()
-
-fig2.add_trace(
-    go.Scatter(
-        x=data["팔 각도"],
-        y=data["부상 일수 로그"],
-        mode="markers",
-        name="선수",
-        customdata=np.column_stack([
-            data["선수 이름"],
-            data["부상 일수"]
-        ]),
-        marker=dict(
-            size=9,
-            opacity=0.55
-        ),
-        hovertemplate=(
-            "<b>%{customdata[0]}</b><br>"
-            "팔 각도: %{x:.1f}°<br>"
-            "부상 일수: %{customdata[1]:.0f}일"
-            "<extra></extra>"
-        )
-    )
-)
-
-# 실제 일수에 해당하는 로그 눈금 만들기
-tick_candidates = [
-    0, 1, 3, 7, 14, 30, 60,
-    100, 200, 300, 500, 1000,
-    2000, 5000, 10000
-]
-
-max_days = float(data["부상 일수"].max())
-
-tick_values = [
-    day for day in tick_candidates
-    if day <= max_days
-]
-
-# 데이터의 최댓값도 눈금에 포함
-if max_days > 0 and max_days not in tick_values:
-    tick_values.append(max_days)
-
-tick_values = sorted(set(tick_values))
-
-tick_positions = np.log1p(tick_values)
-
-tick_labels = [
-    f"{day:,.0f}" for day in tick_values
-]
-
-fig2.update_layout(
-    height=550,
-    xaxis=dict(
-        title="팔 각도 (°)",
-        range=[-180, 180],
-        zeroline=True,
-        zerolinewidth=1
-    ),
-    yaxis=dict(
-        title="부상 일수 (일, 로그 눈금)",
-        tickmode="array",
-        tickvals=tick_positions,
-        ticktext=tick_labels,
-        rangemode="tozero"
-    ),
-    hovermode="closest"
-)
-
-st.plotly_chart(
-    fig2,
-    use_container_width=True
-)
-
-
-# --------------------------------------------------
-# 안내
+# 데이터 처리 안내
 # --------------------------------------------------
 st.divider()
-
 st.caption(
-    "※ 각 점은 데이터의 한 행을 나타냅니다. "
-    "팔 각도와 부상 횟수·일수 사이의 관계를 살펴보는 그래프이며, "
+    "이 분석은 선수별 팔 각도와 부상 기록의 관계를 살펴보는 자료이며, "
     "팔 각도가 부상의 원인이라는 것을 증명하지는 않습니다."
 )
+
