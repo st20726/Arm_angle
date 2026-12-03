@@ -3,7 +3,6 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 import plotly.express as px
-import plotly.graph_objects as go
 
 # --------------------------------------------------
 # 기본 설정
@@ -17,14 +16,19 @@ st.set_page_config(
 
 st.title("⚾ 투수 팔 각도와 부상 분석")
 st.markdown(
-    "투수의 팔 각도, 구속, 부상 횟수 및 부상 기간 사이의 관계를 살펴봅니다."
+    "투수의 팔 각도, 구속, 부상 횟수 및 부상 기간 사이의 관계를 분석합니다."
 )
+
+# --------------------------------------------------
+# 데이터 파일
+# --------------------------------------------------
+
+DATA_FILE = "MLB_%ED%8C%94%EA%B0%81%EB%8F%84_%EB%B6%80%EC%83%81%EC%9D%B4%EB%A0%A5_%EA%B5%AC%EC%86%8D_%ED%86%B5%ED%95%A9%EB%8D%B0%EC%9D%B4%ED%84%B0.csv"
+
 
 # --------------------------------------------------
 # 데이터 불러오기
 # --------------------------------------------------
-
-DATA_FILE = "MLB_팔각도_부상이력_구속_통합데이터.csv"
 
 @st.cache_data
 def load_data():
@@ -44,20 +48,23 @@ def load_data():
 
     if missing_columns:
         raise ValueError(
-            "데이터에 필요한 열이 없습니다: "
-            + ", ".join(missing_columns)
+            "필요한 열이 없습니다: " + ", ".join(missing_columns)
         )
 
-    for col in [
+    numeric_columns = [
         "팔 각도 (°)",
         "부상 횟수",
         "총 부상 기간 (일)",
         "구속 (km/h)"
-    ]:
+    ]
+
+    for col in numeric_columns:
         df[col] = pd.to_numeric(df[col], errors="coerce")
 
     df["선수명 (Name)"] = (
-        df["선수명 (Name)"].fillna("이름 없음").astype(str)
+        df["선수명 (Name)"]
+        .fillna("이름 없음")
+        .astype(str)
     )
 
     return df
@@ -65,27 +72,29 @@ def load_data():
 
 try:
     df = load_data()
+
 except FileNotFoundError:
     st.error(
-        f"'{DATA_FILE}' 파일을 찾을 수 없습니다. "
-        "CSV 파일을 main.py와 같은 GitHub 저장소 폴더에 올려 주세요."
+        "CSV 파일을 찾을 수 없습니다. "
+        "GitHub 저장소에서 main.py와 CSV 파일이 "
+        "같은 폴더에 있는지 확인해 주세요."
     )
     st.stop()
+
 except Exception as e:
     st.error(f"데이터를 불러오는 중 오류가 발생했습니다: {e}")
     st.stop()
 
 
 # --------------------------------------------------
-# 분석용 데이터 정리
+# 데이터 정리
 # --------------------------------------------------
 
-# 팔 각도는 -180도부터 180도까지 모두 포함
+# 팔 각도 -180도부터 180도까지 모두 포함
 df = df[
     df["팔 각도 (°)"].between(-180, 180, inclusive="both")
 ].copy()
 
-# 각 그래프에 필요한 데이터
 angle_df = df.dropna(
     subset=["팔 각도 (°)", "부상 횟수"]
 ).copy()
@@ -115,7 +124,10 @@ st.subheader("📊 분석 데이터")
 
 col1, col2, col3, col4 = st.columns(4)
 
-col1.metric("전체 선수 수", f"{len(df):,}명")
+col1.metric(
+    "전체 선수 수",
+    f"{len(df):,}명"
+)
 
 col2.metric(
     "평균 팔 각도",
@@ -146,7 +158,8 @@ st.divider()
 st.subheader("1. 팔 각도와 부상 횟수")
 
 st.write(
-    "팔 각도에 따라 선수들의 부상 횟수가 어떻게 분포하는지 보여줍니다."
+    "팔 각도에 따라 선수들의 부상 횟수가 "
+    "어떻게 분포하는지 보여줍니다."
 )
 
 fig1 = px.scatter(
@@ -158,7 +171,7 @@ fig1 = px.scatter(
         "팔 각도 (°)": ":.1f",
         "부상 횟수": True,
         "총 부상 기간 (일)": True,
-        "구속 (km/h)": ":.1f",
+        "구속 (km/h)": ":.1f"
     },
     labels={
         "팔 각도 (°)": "팔 각도 (°)",
@@ -185,7 +198,7 @@ st.plotly_chart(fig1, use_container_width=True)
 st.subheader("2. 팔 각도와 총 부상 기간")
 
 st.write(
-    "총 부상 기간은 선수별 차이가 크기 때문에 로그 눈금으로 표시합니다. "
+    "부상 기간의 차이가 크기 때문에 로그 눈금을 사용합니다. "
     "마우스를 올리면 실제 부상 일수를 확인할 수 있습니다."
 )
 
@@ -196,6 +209,10 @@ duration_df = duration_df[
 duration_df["로그 부상 기간"] = np.log1p(
     duration_df["총 부상 기간 (일)"]
 )
+
+duration_ticks = [
+    0, 1, 3, 7, 14, 30, 60, 100, 180, 365, 730
+]
 
 fig2 = px.scatter(
     duration_df,
@@ -210,11 +227,9 @@ fig2 = px.scatter(
     },
     labels={
         "팔 각도 (°)": "팔 각도 (°)",
-        "로그 부상 기간": "총 부상 기간 (로그 눈금)"
+        "로그 부상 기간": "총 부상 기간 (일)"
     }
 )
-
-duration_ticks = [0, 1, 3, 7, 14, 30, 60, 100, 180, 365, 730]
 
 fig2.update_yaxes(
     tickmode="array",
@@ -242,15 +257,14 @@ st.plotly_chart(fig2, use_container_width=True)
 st.subheader("3. 팔 각도 구간별 부상률")
 
 st.write(
-    "팔 각도를 10도 간격으로 나누고, 각 구간에서 "
-    "부상을 한 번 이상 경험한 선수의 비율을 계산합니다."
+    "팔 각도를 10도 간격으로 나누고, "
+    "각 구간에서 부상을 한 번 이상 경험한 선수의 비율을 계산합니다."
 )
 
 rate_df = df.dropna(
     subset=["팔 각도 (°)", "부상 횟수"]
 ).copy()
 
-# 180도도 마지막 구간에 포함되도록 처리
 rate_df["팔 각도 계산용"] = rate_df["팔 각도 (°)"].clip(
     upper=179.999
 )
@@ -315,8 +329,7 @@ fig3.update_layout(
 st.plotly_chart(fig3, use_container_width=True)
 
 st.caption(
-    "참고: 구간별 선수 수가 적으면 부상률이 크게 달라질 수 있습니다. "
-    "막대 위에 마우스를 올려 해당 구간의 선수 수를 확인하세요."
+    "참고: 구간별 선수 수가 적으면 부상률이 크게 달라질 수 있습니다."
 )
 
 with st.expander("팔 각도 구간별 부상률 표 보기"):
@@ -376,7 +389,8 @@ st.plotly_chart(fig4, use_container_width=True)
 st.subheader("5. 구속과 부상 횟수")
 
 st.write(
-    "구속에 따라 선수들의 부상 횟수가 어떻게 분포하는지 보여줍니다."
+    "구속에 따라 선수들의 부상 횟수가 "
+    "어떻게 분포하는지 보여줍니다."
 )
 
 fig5 = px.scatter(
@@ -412,7 +426,7 @@ st.plotly_chart(fig5, use_container_width=True)
 st.subheader("6. 구속과 총 부상 기간")
 
 st.write(
-    "구속과 총 부상 기간의 관계를 보여줍니다. "
+    "구속과 총 부상 기간의 분포를 보여줍니다. "
     "부상 기간은 로그 눈금으로 표시합니다."
 )
 
@@ -438,7 +452,7 @@ fig6 = px.scatter(
     },
     labels={
         "구속 (km/h)": "구속 (km/h)",
-        "로그 부상 기간": "총 부상 기간 (로그 눈금)"
+        "로그 부상 기간": "총 부상 기간 (일)"
     }
 )
 
@@ -459,7 +473,7 @@ st.plotly_chart(fig6, use_container_width=True)
 
 
 # --------------------------------------------------
-# 데이터 확인
+# 전체 데이터 확인
 # --------------------------------------------------
 
 st.divider()
