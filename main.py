@@ -2,30 +2,26 @@
 import streamlit as st
 import pandas as pd
 import numpy as np
+import plotly.express as px
 import plotly.graph_objects as go
-from sklearn.preprocessing import QuantileTransformer
 
-# ==========================================
-# 1. 페이지 설정
-# ==========================================
-
+# --------------------------------------------------
+# 페이지 설정
+# --------------------------------------------------
 st.set_page_config(
-    page_title="팔 각도와 부상 데이터 분석",
-    page_icon="📊",
+    page_title="야구 선수 팔 각도와 부상 분석",
+    page_icon="⚾",
     layout="wide"
 )
 
-st.title("📊 팔 각도와 부상 데이터 분석")
+st.title("⚾ 야구 선수 팔 각도와 부상 분석")
+st.write(
+    "선수들의 팔 각도와 부상 횟수 및 부상 일수의 관계를 산점도로 살펴봅니다."
+)
 
-st.markdown("""
-팔 각도와 부상 데이터의 분포를 분위수 변환으로 정규화하여
-데이터가 몰려 있는 구간을 더 자세히 살펴봅니다.
-""")
-
-# ==========================================
-# 2. 데이터 불러오기
-# ==========================================
-
+# --------------------------------------------------
+# 데이터 주소
+# --------------------------------------------------
 SHEET_ID = "1I0jc_dkPFAqInxhxaKKccfLjQ8na9TKx"
 GID = "1503298569"
 
@@ -35,200 +31,159 @@ DATA_URL = (
 )
 
 
+# --------------------------------------------------
+# 데이터 불러오기
+# --------------------------------------------------
 @st.cache_data(ttl=3600)
 def load_data():
-
     df = pd.read_csv(DATA_URL)
 
+    # 열 위치로 데이터 선택
+    # 1열: 선수 이름
+    # 6열: 팔 각도
+    # 9열: 부상 횟수
+    # 10열: 부상 일수
     if df.shape[1] <= 10:
         raise ValueError(
-            f"데이터 열이 부족합니다. 현재 {df.shape[1]}개 열입니다."
+            "데이터에 필요한 열이 부족합니다. "
+            "선수 이름, 팔 각도, 부상 횟수, 부상 일수 열을 확인해 주세요."
         )
 
     result = pd.DataFrame({
-        "선수명": df.iloc[:, 1],
-        "팔각도": df.iloc[:, 6],
-        "부상횟수": df.iloc[:, 9],
-        "부상일수": df.iloc[:, 10]
+        "선수 이름": df.iloc[:, 1],
+        "팔 각도": df.iloc[:, 6],
+        "부상 횟수": df.iloc[:, 9],
+        "부상 일수": df.iloc[:, 10]
     })
 
-    for col in ["팔각도", "부상횟수", "부상일수"]:
+    # 숫자 데이터 변환
+    for col in ["팔 각도", "부상 횟수", "부상 일수"]:
         result[col] = pd.to_numeric(
             result[col],
             errors="coerce"
         )
 
-    result["선수명"] = result["선수명"].astype(str).str.strip()
-
-    result = result[
-        (result["선수명"] != "") &
-        (result["선수명"] != "nan")
-    ].copy()
-
-    # 팔 각도 -180~180도 유지
-    result = result[
-        result["팔각도"].between(-180, 180)
-    ].copy()
-
-    return result
-
-
-try:
-    df = load_data()
-
-except Exception as e:
-    st.error(f"데이터를 불러오는 중 오류가 발생했습니다: {e}")
-    st.stop()
-
-
-# ==========================================
-# 3. 데이터 정리
-# ==========================================
-
-count_df = df.dropna(
-    subset=["팔각도", "부상횟수"]
-).copy()
-
-days_df = df.dropna(
-    subset=["팔각도", "부상일수"]
-).copy()
-
-count_df = count_df[count_df["부상횟수"] >= 0]
-days_df = days_df[days_df["부상일수"] >= 0]
-
-if count_df.empty or days_df.empty:
-    st.warning("그래프를 그릴 데이터가 없습니다.")
-    st.stop()
-
-
-# ==========================================
-# 4. 분위수 변환 함수
-# ==========================================
-
-def quantile_normalize(data, columns):
-
-    values = data[columns].to_numpy(dtype=float)
-
-    n_quantiles = min(100, len(data))
-
-    transformer = QuantileTransformer(
-        n_quantiles=n_quantiles,
-        output_distribution="uniform",
-        random_state=42
+    # 이름이 비어 있는 경우 처리
+    result["선수 이름"] = (
+        result["선수 이름"]
+        .fillna("이름 없음")
+        .astype(str)
+        .str.strip()
     )
 
-    transformed = transformer.fit_transform(values)
+    # 팔 각도가 -180~180도인 데이터만 사용
+    # 음수 각도도 그대로 유지
+    result = result[
+        result["팔 각도"].between(-180, 180)
+    ]
 
-    return transformed
+    # 부상 횟수와 부상 일수가 유효한 데이터만 사용
+    result = result[
+        result["부상 횟수"].notna()
+        & result["부상 일수"].notna()
+        & (result["부상 횟수"] >= 0)
+        & (result["부상 일수"] >= 0)
+    ]
+
+    return result.reset_index(drop=True)
 
 
-# ==========================================
-# 5. 데이터 요약
-# ==========================================
+# --------------------------------------------------
+# 데이터 불러오기 및 오류 처리
+# --------------------------------------------------
+try:
+    data = load_data()
 
-st.subheader("📋 데이터 요약")
+except Exception as e:
+    st.error("데이터를 불러오는 중 오류가 발생했습니다.")
+    st.code(str(e))
+    st.stop()
+
+
+if data.empty:
+    st.warning("분석할 데이터가 없습니다.")
+    st.stop()
+
+
+# --------------------------------------------------
+# 데이터 요약
+# --------------------------------------------------
+st.subheader("📊 분석 데이터")
 
 col1, col2, col3 = st.columns(3)
 
-col1.metric(
-    "분석 선수 수",
-    f"{len(df):,}명"
-)
+with col1:
+    st.metric("분석 선수 수", f"{len(data):,}명")
 
-col2.metric(
-    "평균 팔 각도",
-    f"{df['팔각도'].mean():.1f}°"
-)
+with col2:
+    st.metric(
+        "팔 각도 범위",
+        f"{data['팔 각도'].min():.1f}° ~ {data['팔 각도'].max():.1f}°"
+    )
 
-col3.metric(
-    "평균 부상 횟수",
-    f"{count_df['부상횟수'].mean():.2f}회"
-)
+with col3:
+    st.metric(
+        "최대 부상 일수",
+        f"{data['부상 일수'].max():,.0f}일"
+    )
+
+
+with st.expander("원본 분석 데이터 확인하기"):
+    st.dataframe(
+        data,
+        use_container_width=True,
+        hide_index=True
+    )
+
 
 st.divider()
 
 
-# ==========================================
-# 6. 첫 번째 그래프
-# 팔 각도와 부상 횟수
-# ==========================================
+# --------------------------------------------------
+# 그래프 1. 팔 각도와 부상 횟수
+# --------------------------------------------------
+st.subheader("1. 팔 각도와 부상 횟수의 관계")
 
-st.subheader("📊 팔 각도와 부상 횟수의 관계")
-
-st.caption(
-    "팔 각도와 부상 횟수 모두 분위수 변환을 적용했습니다. "
-    "각 점은 선수 한 명을 나타냅니다."
+st.write(
+    "X축은 팔 각도(도), Y축은 부상 횟수(회)입니다. "
+    "두 축 모두 실제 데이터 값을 사용합니다."
 )
 
-# 정규화
-count_normalized = quantile_normalize(
-    count_df,
-    ["팔각도", "부상횟수"]
+fig1 = px.scatter(
+    data,
+    x="팔 각도",
+    y="부상 횟수",
+    hover_name="선수 이름",
+    hover_data={
+        "팔 각도": ":.1f",
+        "부상 횟수": ":.0f"
+    },
+    labels={
+        "팔 각도": "팔 각도 (°)",
+        "부상 횟수": "부상 횟수 (회)"
+    }
 )
 
-count_df["정규화_팔각도"] = count_normalized[:, 0]
-count_df["정규화_부상횟수"] = count_normalized[:, 1]
-
-fig1 = go.Figure()
-
-fig1.add_trace(go.Scatter(
-    x=count_df["정규화_팔각도"],
-    y=count_df["정규화_부상횟수"],
-    mode="markers",
-    name="선수",
-
-    text=count_df["선수명"],
-
-    customdata=count_df[
-        ["팔각도", "부상횟수"]
-    ].to_numpy(),
-
+fig1.update_traces(
     marker=dict(
-        size=8,
-        color="#2583D8",
-        opacity=0.6
-    ),
-
-    hovertemplate=
-        "<b>%{text}</b><br>" +
-        "실제 팔 각도: %{customdata[0]:.1f}°<br>" +
-        "실제 부상 횟수: %{customdata[1]:.0f}회<br>" +
-        "정규화 팔 각도: %{x:.3f}<br>" +
-        "정규화 부상 횟수: %{y:.3f}" +
-        "<extra></extra>"
-))
-
-# 추세선
-if (
-    len(count_df) >= 2
-    and count_df["정규화_팔각도"].nunique() >= 2
-):
-
-    coefficients = np.polyfit(
-        count_df["정규화_팔각도"],
-        count_df["정규화_부상횟수"],
-        1
+        size=9,
+        opacity=0.55
     )
-
-    line_x = np.linspace(0, 1, 100)
-    line_y = np.polyval(coefficients, line_x)
-
-    fig1.add_trace(go.Scatter(
-        x=line_x,
-        y=line_y,
-        mode="lines",
-        name="선형 추세선",
-        line=dict(color="red", width=2),
-        hoverinfo="skip"
-    ))
+)
 
 fig1.update_layout(
-    xaxis_title="정규화된 팔 각도",
-    yaxis_title="정규화된 부상 횟수",
-    xaxis=dict(range=[0, 1]),
-    yaxis=dict(range=[0, 1]),
-    template="plotly_white",
     height=550,
+    xaxis=dict(
+        title="팔 각도 (°)",
+        range=[-180, 180],
+        zeroline=True,
+        zerolinewidth=1
+    ),
+    yaxis=dict(
+        title="부상 횟수 (회)",
+        rangemode="tozero",
+        dtick=1
+    ),
     hovermode="closest"
 )
 
@@ -238,89 +193,90 @@ st.plotly_chart(
 )
 
 
-# ==========================================
-# 7. 두 번째 그래프
-# 팔 각도와 부상 일수
-# ==========================================
-
 st.divider()
 
-st.subheader("📊 팔 각도와 부상 일수의 관계")
 
-st.caption(
-    "팔 각도와 부상 일수 모두 분위수 변환을 적용했습니다. "
-    "각 점은 선수 한 명을 나타냅니다."
+# --------------------------------------------------
+# 그래프 2. 팔 각도와 부상 일수
+# --------------------------------------------------
+st.subheader("2. 팔 각도와 부상 일수의 관계")
+
+st.write(
+    "부상 일수는 0일인 선수부터 수백 일인 선수까지 차이가 큽니다. "
+    "따라서 Y축에 로그 눈금을 적용했습니다. "
+    "축 눈금과 마우스 오버에는 실제 부상 일수가 표시됩니다."
 )
 
-# 정규화
-days_normalized = quantile_normalize(
-    days_df,
-    ["팔각도", "부상일수"]
-)
-
-days_df["정규화_팔각도"] = days_normalized[:, 0]
-days_df["정규화_부상일수"] = days_normalized[:, 1]
+# log1p 변환
+# 0일도 로그 변환이 가능하도록 log(1 + 일수) 사용
+data["부상 일수 로그"] = np.log1p(data["부상 일수"])
 
 fig2 = go.Figure()
 
-fig2.add_trace(go.Scatter(
-    x=days_df["정규화_팔각도"],
-    y=days_df["정규화_부상일수"],
-    mode="markers",
-    name="선수",
-
-    text=days_df["선수명"],
-
-    customdata=days_df[
-        ["팔각도", "부상일수"]
-    ].to_numpy(),
-
-    marker=dict(
-        size=8,
-        color="#2583D8",
-        opacity=0.6
-    ),
-
-    hovertemplate=
-        "<b>%{text}</b><br>" +
-        "실제 팔 각도: %{customdata[0]:.1f}°<br>" +
-        "실제 부상 일수: %{customdata[1]:.0f}일<br>" +
-        "정규화 팔 각도: %{x:.3f}<br>" +
-        "정규화 부상 일수: %{y:.3f}" +
-        "<extra></extra>"
-))
-
-# 추세선
-if (
-    len(days_df) >= 2
-    and days_df["정규화_팔각도"].nunique() >= 2
-):
-
-    coefficients2 = np.polyfit(
-        days_df["정규화_팔각도"],
-        days_df["정규화_부상일수"],
-        1
+fig2.add_trace(
+    go.Scatter(
+        x=data["팔 각도"],
+        y=data["부상 일수 로그"],
+        mode="markers",
+        name="선수",
+        customdata=np.column_stack([
+            data["선수 이름"],
+            data["부상 일수"]
+        ]),
+        marker=dict(
+            size=9,
+            opacity=0.55
+        ),
+        hovertemplate=(
+            "<b>%{customdata[0]}</b><br>"
+            "팔 각도: %{x:.1f}°<br>"
+            "부상 일수: %{customdata[1]:.0f}일"
+            "<extra></extra>"
+        )
     )
+)
 
-    line_x2 = np.linspace(0, 1, 100)
-    line_y2 = np.polyval(coefficients2, line_x2)
+# 실제 일수에 해당하는 로그 눈금 만들기
+tick_candidates = [
+    0, 1, 3, 7, 14, 30, 60,
+    100, 200, 300, 500, 1000,
+    2000, 5000, 10000
+]
 
-    fig2.add_trace(go.Scatter(
-        x=line_x2,
-        y=line_y2,
-        mode="lines",
-        name="선형 추세선",
-        line=dict(color="red", width=2),
-        hoverinfo="skip"
-    ))
+max_days = float(data["부상 일수"].max())
+
+tick_values = [
+    day for day in tick_candidates
+    if day <= max_days
+]
+
+# 데이터의 최댓값도 눈금에 포함
+if max_days > 0 and max_days not in tick_values:
+    tick_values.append(max_days)
+
+tick_values = sorted(set(tick_values))
+
+tick_positions = np.log1p(tick_values)
+
+tick_labels = [
+    f"{day:,.0f}" for day in tick_values
+]
 
 fig2.update_layout(
-    xaxis_title="정규화된 팔 각도",
-    yaxis_title="정규화된 부상 일수",
-    xaxis=dict(range=[0, 1]),
-    yaxis=dict(range=[0, 1]),
-    template="plotly_white",
     height=550,
+    xaxis=dict(
+        title="팔 각도 (°)",
+        range=[-180, 180],
+        zeroline=True,
+        zerolinewidth=1
+    ),
+    yaxis=dict(
+        title="부상 일수 (일, 로그 눈금)",
+        tickmode="array",
+        tickvals=tick_positions,
+        ticktext=tick_labels,
+        rangemode="tozero"
+    ),
     hovermode="closest"
 )
 
@@ -330,38 +286,13 @@ st.plotly_chart(
 )
 
 
-# ==========================================
-# 8. 정규화 설명
-# ==========================================
-
+# --------------------------------------------------
+# 안내
+# --------------------------------------------------
 st.divider()
 
-st.subheader("📖 정규화 방법 설명")
-
-st.markdown("""
-### 분위수 변환 (Quantile Transformation)
-
-각 데이터의 순위를 기준으로 0~1 사이의 값으로 변환합니다.
-
-- 0에 가까울수록 상대적으로 작은 값
-- 0.5에 가까울수록 중간 순위의 값
-- 1에 가까울수록 상대적으로 큰 값
-
-### 정규화 적용
-
-**첫 번째 그래프**
-- X축: 팔 각도
-- Y축: 부상 횟수
-
-**두 번째 그래프**
-- X축: 팔 각도
-- Y축: 부상 일수
-
-두 그래프 모두 X축과 Y축에 각각 분위수 변환을 적용했습니다.
-
-마우스를 올리면 정규화 이전의 실제 데이터도 확인할 수 있습니다.
-
-※ 정규화는 데이터의 실제 단위와 간격을 바꾸므로,
-실제 팔 각도나 부상 일수의 차이를 직접 비교하는 용도로는
-원본 데이터 그래프도 함께 확인하는 것이 좋습니다.
-""")
+st.caption(
+    "※ 각 점은 데이터의 한 행을 나타냅니다. "
+    "팔 각도와 부상 횟수·일수 사이의 관계를 살펴보는 그래프이며, "
+    "팔 각도가 부상의 원인이라는 것을 증명하지는 않습니다."
+)
