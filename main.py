@@ -484,10 +484,12 @@ st.plotly_chart(fig6, use_container_width=True)
 # 회귀분석 공통 함수
 # --------------------------------------------------
 
-def regression_analysis(data, feature, target):
+def regression_analysis(data, feature):
     """
-    하나의 변수로 구속을 예측하는 선형회귀 분석
+    하나의 변수로 부상 횟수를 예측하는 선형회귀 분석
     """
+
+    target = "부상 횟수"
 
     model_df = data[
         [feature, target, "선수명 (Name)"]
@@ -514,51 +516,53 @@ def regression_analysis(data, feature, target):
     # 평가용 데이터 예측
     predictions = model.predict(X_test)
 
+    # 평가 지표 계산
     mse = mean_squared_error(y_test, predictions)
     mae = mean_absolute_error(y_test, predictions)
     r2 = r2_score(y_test, predictions)
 
-    # 평가 지표 표시
+    # 지표 표시
     st.write("#### 모델 성능 평가")
 
     col1, col2, col3, col4 = st.columns(4)
 
     col1.metric("MSE", f"{mse:.3f}")
-    col2.metric("MAE", f"{mae:.3f} km/h")
+    col2.metric("MAE", f"{mae:.3f}회")
     col3.metric("R²", f"{r2:.3f}")
     col4.metric("평가 데이터", f"{len(y_test)}명")
 
     st.caption(
         "MSE와 MAE는 낮을수록 좋고, R²는 일반적으로 1에 가까울수록 좋습니다. "
-        "R²가 음수라면 평가 데이터에서 평균값만 예측하는 것보다 성능이 낮다는 뜻입니다."
+        "R²가 음수라면 평가 데이터에서 평균 부상 횟수만 예측하는 것보다 "
+        "성능이 낮다는 뜻입니다."
     )
 
-    # 실제 구속과 예측 구속 비교
+    # 실제 부상 횟수와 예측 부상 횟수 비교
     result_df = pd.DataFrame({
-        "실제 구속": y_test.values,
-        "예측 구속": predictions
+        "실제 부상 횟수": y_test.to_numpy(),
+        "예측 부상 횟수": predictions
     })
 
     fig = px.scatter(
         result_df,
-        x="실제 구속",
-        y="예측 구속",
+        x="실제 부상 횟수",
+        y="예측 부상 횟수",
         labels={
-            "실제 구속": "실제 구속 (km/h)",
-            "예측 구속": "예측 구속 (km/h)"
+            "실제 부상 횟수": "실제 부상 횟수 (회)",
+            "예측 부상 횟수": "예측 부상 횟수 (회)"
         },
-        title="실제 구속과 예측 구속 비교"
+        title="실제 부상 횟수와 예측 부상 횟수 비교"
     )
 
     # 이상적인 예측선
     min_value = min(
-        result_df["실제 구속"].min(),
-        result_df["예측 구속"].min()
+        result_df["실제 부상 횟수"].min(),
+        result_df["예측 부상 횟수"].min()
     )
 
     max_value = max(
-        result_df["실제 구속"].max(),
-        result_df["예측 구속"].max()
+        result_df["실제 부상 횟수"].max(),
+        result_df["예측 부상 횟수"].max()
     )
 
     fig.add_trace(
@@ -580,17 +584,20 @@ def regression_analysis(data, feature, target):
 
     st.plotly_chart(fig, use_container_width=True)
 
-    # 실제값과 예측값 표
-    with st.expander("실제 구속과 예측 구속 데이터 확인"):
+    # 예측 데이터 표
+    with st.expander("실제 부상 횟수와 예측 부상 횟수 확인"):
+
         result_display = model_df.loc[
-            X_test.index, ["선수명 (Name)", feature]
+            X_test.index,
+            ["선수명 (Name)", feature]
         ].copy()
 
-        result_display["실제 구속 (km/h)"] = y_test
-        result_display["예측 구속 (km/h)"] = predictions
-        result_display["예측 오차 (km/h)"] = (
-            result_display["실제 구속 (km/h)"]
-            - result_display["예측 구속 (km/h)"]
+        result_display["실제 부상 횟수"] = y_test
+        result_display["예측 부상 횟수"] = predictions
+
+        result_display["예측 오차"] = (
+            result_display["실제 부상 횟수"]
+            - result_display["예측 부상 횟수"]
         )
 
         st.dataframe(
@@ -603,55 +610,57 @@ def regression_analysis(data, feature, target):
 
 
 # --------------------------------------------------
-# 그래프 7. 팔 각도로 구속 예측
+# 그래프 7. 팔 각도로 부상 횟수 예측
 # --------------------------------------------------
 
 st.divider()
 
 st.header("📈 회귀분석")
 
-st.subheader("7. 팔 각도로 구속 예측")
+st.subheader("7. 팔 각도로 부상 횟수 예측")
 
 st.write(
-    "팔 각도 하나만을 독립변수로 사용하여 구속을 예측하는 "
+    "팔 각도를 독립변수로 사용하여 부상 횟수를 예측하는 "
     "단순 선형회귀 모델입니다."
 )
 
-st.latex(r"\text{구속} = a \times \text{팔 각도} + b")
+st.latex(
+    r"\text{부상 횟수}=a\times\text{팔 각도}+b"
+)
 
 angle_model_df = df.dropna(
-    subset=["팔 각도 (°)", "구속 (km/h)"]
+    subset=["팔 각도 (°)", "부상 횟수"]
 ).copy()
 
 regression_analysis(
     angle_model_df,
-    "팔 각도 (°)",
-    "구속 (km/h)"
+    "팔 각도 (°)"
 )
 
 
 # --------------------------------------------------
-# 그래프 8. 부상 횟수로 구속 예측
+# 그래프 8. 구속으로 부상 횟수 예측
 # --------------------------------------------------
 
 st.divider()
 
-st.subheader("8. 부상 횟수로 구속 예측")
+st.subheader("8. 구속으로 부상 횟수 예측")
 
 st.write(
-    "부상 횟수 하나만을 독립변수로 사용하여 구속을 예측하는 "
+    "구속을 독립변수로 사용하여 부상 횟수를 예측하는 "
     "단순 선형회귀 모델입니다."
 )
 
-st.latex(r"\text{구속} = a \times \text{부상 횟수} + b")
+st.latex(
+    r"\text{부상 횟수}=a\times\text{구속}+b"
+)
 
-injury_model_df = df.dropna(
-    subset=["부상 횟수", "구속 (km/h)"]
+velocity_model_df = df.dropna(
+    subset=["구속 (km/h)", "부상 횟수"]
 ).copy()
 
 regression_analysis(
-    injury_model_df,
-    "부상 횟수",
+    velocity_model_df,
     "구속 (km/h)"
 )
 
@@ -668,3 +677,4 @@ with st.expander("전체 분석 데이터 확인"):
         use_container_width=True,
         hide_index=True
     )
+
