@@ -3,6 +3,12 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 import plotly.express as px
+import plotly.graph_objects as go
+
+from sklearn.model_selection import train_test_split
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
+
 
 # --------------------------------------------------
 # 기본 설정
@@ -18,6 +24,7 @@ st.title("⚾ 투수 팔 각도와 부상 분석")
 st.markdown(
     "투수의 팔 각도, 구속, 부상 횟수 및 부상 기간 사이의 관계를 분석합니다."
 )
+
 
 # --------------------------------------------------
 # 데이터 파일
@@ -43,7 +50,8 @@ def load_data():
     ]
 
     missing_columns = [
-        col for col in required_columns if col not in df.columns
+        col for col in required_columns
+        if col not in df.columns
     ]
 
     if missing_columns:
@@ -90,7 +98,7 @@ except Exception as e:
 # 데이터 정리
 # --------------------------------------------------
 
-# 팔 각도 -180도부터 180도까지 모두 포함
+# 음수 팔 각도도 유지
 df = df[
     df["팔 각도 (°)"].between(-180, 180, inclusive="both")
 ].copy()
@@ -470,6 +478,182 @@ fig6.update_traces(
 fig6.update_layout(height=500)
 
 st.plotly_chart(fig6, use_container_width=True)
+
+
+# --------------------------------------------------
+# 회귀분석 공통 함수
+# --------------------------------------------------
+
+def regression_analysis(data, feature, target):
+    """
+    하나의 변수로 구속을 예측하는 선형회귀 분석
+    """
+
+    model_df = data[
+        [feature, target, "선수명 (Name)"]
+    ].dropna().copy()
+
+    if len(model_df) < 5:
+        st.warning("회귀분석을 진행하기에 데이터가 부족합니다.")
+        return
+
+    X = model_df[[feature]]
+    y = model_df[target]
+
+    # 학습용 80%, 평가용 20%
+    X_train, X_test, y_train, y_test = train_test_split(
+        X,
+        y,
+        test_size=0.2,
+        random_state=42
+    )
+
+    model = LinearRegression()
+    model.fit(X_train, y_train)
+
+    # 평가용 데이터 예측
+    predictions = model.predict(X_test)
+
+    mse = mean_squared_error(y_test, predictions)
+    mae = mean_absolute_error(y_test, predictions)
+    r2 = r2_score(y_test, predictions)
+
+    # 평가 지표 표시
+    st.write("#### 모델 성능 평가")
+
+    col1, col2, col3, col4 = st.columns(4)
+
+    col1.metric("MSE", f"{mse:.3f}")
+    col2.metric("MAE", f"{mae:.3f} km/h")
+    col3.metric("R²", f"{r2:.3f}")
+    col4.metric("평가 데이터", f"{len(y_test)}명")
+
+    st.caption(
+        "MSE와 MAE는 낮을수록 좋고, R²는 일반적으로 1에 가까울수록 좋습니다. "
+        "R²가 음수라면 평가 데이터에서 평균값만 예측하는 것보다 성능이 낮다는 뜻입니다."
+    )
+
+    # 실제 구속과 예측 구속 비교
+    result_df = pd.DataFrame({
+        "실제 구속": y_test.values,
+        "예측 구속": predictions
+    })
+
+    fig = px.scatter(
+        result_df,
+        x="실제 구속",
+        y="예측 구속",
+        labels={
+            "실제 구속": "실제 구속 (km/h)",
+            "예측 구속": "예측 구속 (km/h)"
+        },
+        title="실제 구속과 예측 구속 비교"
+    )
+
+    # 이상적인 예측선
+    min_value = min(
+        result_df["실제 구속"].min(),
+        result_df["예측 구속"].min()
+    )
+
+    max_value = max(
+        result_df["실제 구속"].max(),
+        result_df["예측 구속"].max()
+    )
+
+    fig.add_trace(
+        go.Scatter(
+            x=[min_value, max_value],
+            y=[min_value, max_value],
+            mode="lines",
+            name="이상적인 예측선",
+            line=dict(dash="dash")
+        )
+    )
+
+    fig.update_traces(
+        marker=dict(size=9, opacity=0.7),
+        selector=dict(mode="markers")
+    )
+
+    fig.update_layout(height=450)
+
+    st.plotly_chart(fig, use_container_width=True)
+
+    # 실제값과 예측값 표
+    with st.expander("실제 구속과 예측 구속 데이터 확인"):
+        result_display = model_df.loc[
+            X_test.index, ["선수명 (Name)", feature]
+        ].copy()
+
+        result_display["실제 구속 (km/h)"] = y_test
+        result_display["예측 구속 (km/h)"] = predictions
+        result_display["예측 오차 (km/h)"] = (
+            result_display["실제 구속 (km/h)"]
+            - result_display["예측 구속 (km/h)"]
+        )
+
+        st.dataframe(
+            result_display.reset_index(drop=True),
+            use_container_width=True,
+            hide_index=True
+        )
+
+    return model, mse, mae, r2
+
+
+# --------------------------------------------------
+# 그래프 7. 팔 각도로 구속 예측
+# --------------------------------------------------
+
+st.divider()
+
+st.header("📈 회귀분석")
+
+st.subheader("7. 팔 각도로 구속 예측")
+
+st.write(
+    "팔 각도 하나만을 독립변수로 사용하여 구속을 예측하는 "
+    "단순 선형회귀 모델입니다."
+)
+
+st.latex(r"\text{구속} = a \times \text{팔 각도} + b")
+
+angle_model_df = df.dropna(
+    subset=["팔 각도 (°)", "구속 (km/h)"]
+).copy()
+
+regression_analysis(
+    angle_model_df,
+    "팔 각도 (°)",
+    "구속 (km/h)"
+)
+
+
+# --------------------------------------------------
+# 그래프 8. 부상 횟수로 구속 예측
+# --------------------------------------------------
+
+st.divider()
+
+st.subheader("8. 부상 횟수로 구속 예측")
+
+st.write(
+    "부상 횟수 하나만을 독립변수로 사용하여 구속을 예측하는 "
+    "단순 선형회귀 모델입니다."
+)
+
+st.latex(r"\text{구속} = a \times \text{부상 횟수} + b")
+
+injury_model_df = df.dropna(
+    subset=["부상 횟수", "구속 (km/h)"]
+).copy()
+
+regression_analysis(
+    injury_model_df,
+    "부상 횟수",
+    "구속 (km/h)"
+)
 
 
 # --------------------------------------------------
